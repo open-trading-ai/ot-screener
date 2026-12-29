@@ -212,8 +212,8 @@ mod tests {
 
     #[test]
     fn list_condition_keeps_every_value() {
-        let filter = FieldCondition::new("name", FilterOperator::InRange, json!(["A", "B"]))
-            .into_filter();
+        let filter =
+            FieldCondition::new("name", FilterOperator::InRange, json!(["A", "B"])).into_filter();
         assert_eq!(filter.values, vec![json!("A"), json!("B")]);
     }
 
