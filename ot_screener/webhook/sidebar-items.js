@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_STATE_FILE"],"enum":["Delivery","WebhookEvent"],"struct":["Webhook","WebhookConfig"]};

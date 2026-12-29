@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["beautify","config","core","error","field","filter","logging","mcp","news","query_config","resolve","source","ta","tui","util"],"struct":["ScreenerRow"]};
+window.SIDEBAR_ITEMS = {"mod":["beautify","config","core","error","field","filter","logging","mcp","news","query_config","resolve","source","ta","tui","util","webhook"],"struct":["ScreenerRow"]};

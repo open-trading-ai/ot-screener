@@ -63,39 +63,50 @@
 <a href=#63 id=63 data-nosnippet>63</a>    </span>timeout: <span class="prelude-ty">Option</span>&lt;u64&gt;,
 <a href=#64 id=64 data-nosnippet>64</a>}
 <a href=#65 id=65 data-nosnippet>65</a>
-<a href=#66 id=66 data-nosnippet>66</a><span class="attr">#[tokio::main]
-<a href=#67 id=67 data-nosnippet>67</a></span><span class="kw">async fn </span>main() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#68 id=68 data-nosnippet>68</a>    ot_screener::logging::init_logging();
-<a href=#69 id=69 data-nosnippet>69</a>    <span class="kw">let </span>cli = Cli::parse();
-<a href=#70 id=70 data-nosnippet>70</a>
-<a href=#71 id=71 data-nosnippet>71</a>    <span class="kw">let </span><span class="kw-2">mut </span>cfg = ScreenerConfig::load()<span class="question-mark">?</span>;
-<a href=#72 id=72 data-nosnippet>72</a>    <span class="kw">let </span><span class="kw-2">mut </span>parsed_headers = Vec::with_capacity(cli.headers.len());
-<a href=#73 id=73 data-nosnippet>73</a>    <span class="kw">for </span>raw <span class="kw">in </span><span class="kw-2">&amp;</span>cli.headers {
-<a href=#74 id=74 data-nosnippet>74</a>        parsed_headers.push(parse_header_pair(raw)<span class="question-mark">?</span>);
-<a href=#75 id=75 data-nosnippet>75</a>    }
-<a href=#76 id=76 data-nosnippet>76</a>    cfg.apply_overrides(ConfigOverrides {
-<a href=#77 id=77 data-nosnippet>77</a>        endpoint: cli.endpoint,
-<a href=#78 id=78 data-nosnippet>78</a>        path_template: cli.path_template,
-<a href=#79 id=79 data-nosnippet>79</a>        headers: parsed_headers,
-<a href=#80 id=80 data-nosnippet>80</a>        fields_path: cli.fields,
-<a href=#81 id=81 data-nosnippet>81</a>        data_file: cli.data_file,
-<a href=#82 id=82 data-nosnippet>82</a>        timeout_secs: cli.timeout,
-<a href=#83 id=83 data-nosnippet>83</a>        ..ConfigOverrides::default()
-<a href=#84 id=84 data-nosnippet>84</a>    });
-<a href=#85 id=85 data-nosnippet>85</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(fields_path) = <span class="kw-2">&amp;</span>cfg.fields_path {
-<a href=#86 id=86 data-nosnippet>86</a>        ot_screener::field::load_catalog_from_file(fields_path)<span class="question-mark">?</span>;
-<a href=#87 id=87 data-nosnippet>87</a>    }
-<a href=#88 id=88 data-nosnippet>88</a>    set_active_config(cfg);
-<a href=#89 id=89 data-nosnippet>89</a>
-<a href=#90 id=90 data-nosnippet>90</a>    <span class="kw">if </span>cli.http {
-<a href=#91 id=91 data-nosnippet>91</a>        <span class="macro">tracing::info!</span>(addr = %cli.listen, <span class="string">"ot-screener-mcp starting (HTTP)"</span>);
-<a href=#92 id=92 data-nosnippet>92</a>        run_http(<span class="kw-2">&amp;</span>cli.listen)
-<a href=#93 id=93 data-nosnippet>93</a>            .<span class="kw">await
-<a href=#94 id=94 data-nosnippet>94</a>            </span>.map_err(|err| <span class="macro">anyhow::anyhow!</span>(<span class="string">"{err}"</span>))<span class="question-mark">?</span>;
-<a href=#95 id=95 data-nosnippet>95</a>    } <span class="kw">else </span>{
-<a href=#96 id=96 data-nosnippet>96</a>        <span class="macro">tracing::info!</span>(<span class="string">"ot-screener-mcp starting (stdio)"</span>);
-<a href=#97 id=97 data-nosnippet>97</a>        run().<span class="kw">await</span>.map_err(|err| <span class="macro">anyhow::anyhow!</span>(<span class="string">"{err}"</span>))<span class="question-mark">?</span>;
+<a href=#66 id=66 data-nosnippet>66</a><span class="kw">fn </span>main() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#67 id=67 data-nosnippet>67</a>    <span class="comment">// Load before starting runtime threads, logging, or parsing environment-based CLI flags.
+<a href=#68 id=68 data-nosnippet>68</a>    </span>ot_screener::config::load_dotenv()<span class="question-mark">?</span>;
+<a href=#69 id=69 data-nosnippet>69</a>    tokio::runtime::Builder::new_multi_thread()
+<a href=#70 id=70 data-nosnippet>70</a>        .enable_all()
+<a href=#71 id=71 data-nosnippet>71</a>        .build()<span class="question-mark">?
+<a href=#72 id=72 data-nosnippet>72</a>        </span>.block_on(async_main())
+<a href=#73 id=73 data-nosnippet>73</a>}
+<a href=#74 id=74 data-nosnippet>74</a>
+<a href=#75 id=75 data-nosnippet>75</a><span class="kw">async fn </span>async_main() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#76 id=76 data-nosnippet>76</a>    ot_screener::logging::init_logging();
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="kw">let </span><span class="kw-2">mut </span>cli = Cli::parse();
+<a href=#78 id=78 data-nosnippet>78</a>    <span class="kw">if </span>cli.listen.trim().is_empty() {
+<a href=#79 id=79 data-nosnippet>79</a>        DEFAULT_HTTP_LISTEN.clone_into(<span class="kw-2">&amp;mut </span>cli.listen);
+<a href=#80 id=80 data-nosnippet>80</a>    }
+<a href=#81 id=81 data-nosnippet>81</a>
+<a href=#82 id=82 data-nosnippet>82</a>    <span class="kw">let </span><span class="kw-2">mut </span>cfg = ScreenerConfig::load()<span class="question-mark">?</span>;
+<a href=#83 id=83 data-nosnippet>83</a>    <span class="kw">let </span><span class="kw-2">mut </span>parsed_headers = Vec::with_capacity(cli.headers.len());
+<a href=#84 id=84 data-nosnippet>84</a>    <span class="kw">for </span>raw <span class="kw">in </span><span class="kw-2">&amp;</span>cli.headers {
+<a href=#85 id=85 data-nosnippet>85</a>        parsed_headers.push(parse_header_pair(raw)<span class="question-mark">?</span>);
+<a href=#86 id=86 data-nosnippet>86</a>    }
+<a href=#87 id=87 data-nosnippet>87</a>    cfg.apply_overrides(ConfigOverrides {
+<a href=#88 id=88 data-nosnippet>88</a>        endpoint: cli.endpoint,
+<a href=#89 id=89 data-nosnippet>89</a>        path_template: cli.path_template,
+<a href=#90 id=90 data-nosnippet>90</a>        headers: parsed_headers,
+<a href=#91 id=91 data-nosnippet>91</a>        fields_path: cli.fields,
+<a href=#92 id=92 data-nosnippet>92</a>        data_file: cli.data_file,
+<a href=#93 id=93 data-nosnippet>93</a>        timeout_secs: cli.timeout,
+<a href=#94 id=94 data-nosnippet>94</a>        ..ConfigOverrides::default()
+<a href=#95 id=95 data-nosnippet>95</a>    });
+<a href=#96 id=96 data-nosnippet>96</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(fields_path) = <span class="kw-2">&amp;</span>cfg.fields_path {
+<a href=#97 id=97 data-nosnippet>97</a>        ot_screener::field::load_catalog_from_file(fields_path)<span class="question-mark">?</span>;
 <a href=#98 id=98 data-nosnippet>98</a>    }
-<a href=#99 id=99 data-nosnippet>99</a>    <span class="prelude-val">Ok</span>(())
-<a href=#100 id=100 data-nosnippet>100</a>}
+<a href=#99 id=99 data-nosnippet>99</a>    set_active_config(cfg);
+<a href=#100 id=100 data-nosnippet>100</a>
+<a href=#101 id=101 data-nosnippet>101</a>    <span class="kw">if </span>cli.http {
+<a href=#102 id=102 data-nosnippet>102</a>        <span class="macro">tracing::info!</span>(addr = %cli.listen, <span class="string">"ot-screener-mcp starting (HTTP)"</span>);
+<a href=#103 id=103 data-nosnippet>103</a>        run_http(<span class="kw-2">&amp;</span>cli.listen)
+<a href=#104 id=104 data-nosnippet>104</a>            .<span class="kw">await
+<a href=#105 id=105 data-nosnippet>105</a>            </span>.map_err(|err| <span class="macro">anyhow::anyhow!</span>(<span class="string">"{err}"</span>))<span class="question-mark">?</span>;
+<a href=#106 id=106 data-nosnippet>106</a>    } <span class="kw">else </span>{
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="macro">tracing::info!</span>(<span class="string">"ot-screener-mcp starting (stdio)"</span>);
+<a href=#108 id=108 data-nosnippet>108</a>        run().<span class="kw">await</span>.map_err(|err| <span class="macro">anyhow::anyhow!</span>(<span class="string">"{err}"</span>))<span class="question-mark">?</span>;
+<a href=#109 id=109 data-nosnippet>109</a>    }
+<a href=#110 id=110 data-nosnippet>110</a>    <span class="prelude-val">Ok</span>(())
+<a href=#111 id=111 data-nosnippet>111</a>}
 </code></pre></div></section></main></body></html>

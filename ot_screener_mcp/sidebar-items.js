@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["main"],"struct":["Cli"]};
+window.SIDEBAR_ITEMS = {"fn":["async_main","main"],"struct":["Cli"]};
