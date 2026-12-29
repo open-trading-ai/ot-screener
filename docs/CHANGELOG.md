@@ -4,6 +4,8 @@ All notable changes to OT Screener are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Added
 
 - Optional webhook request signing (`OT_SCREENER_WEBHOOK_SECRET`) with HMAC-SHA256.
@@ -18,6 +20,8 @@ All notable changes to OT Screener are documented in this file.
 
 ### Fixed
 
+- Webhook delivery continues with the remaining alerts after a non-success HTTP response or a network error; failed alerts are reported and not recorded, and an error is returned at the end.
+- Docker entrypoint builds on Windows and other non-Unix platforms.
 - `in_range` and `not_in_range` list filters now send each item as a separate value, instead of a single nested list that the scanner rejected; other operators keep list values whole.
 - Docker entrypoint no longer starts the MCP sidecar for TUI help or version flags.
 - Empty `OT_SCREENER_MCP_ADDR` no longer overrides the default MCP bind address.

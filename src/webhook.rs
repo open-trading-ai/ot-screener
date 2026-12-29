@@ -283,6 +283,17 @@ pub enum WebhookEvent {
         /// Response body, with the configured token and secret redacted.
         body: String,
     },
+    /// The delivery failed with a non-success HTTP response or a request error.
+    Failed {
+        /// Full instrument identifier.
+        symbol: String,
+        /// Rendered message.
+        message: String,
+        /// HTTP status code, or `None` if no response was received.
+        status: Option<u16>,
+        /// Response body or error, with the configured token and secret redacted.
+        error: String,
+    },
 }
 
 impl fmt::Display for WebhookEvent {
@@ -307,6 +318,18 @@ impl fmt::Display for WebhookEvent {
                 f,
                 "{symbol}: rejected (HTTP {status}), not recorded\n{body}"
             ),
+            Self::Failed {
+                symbol,
+                status: Some(status),
+                error,
+                ..
+            } => write!(f, "{symbol}: failed (HTTP {status}), not recorded\n{error}"),
+            Self::Failed {
+                symbol,
+                status: None,
+                error,
+                ..
+            } => write!(f, "{symbol}: failed, not recorded: {error}"),
         }
     }
 }
@@ -367,6 +390,21 @@ fn save_history(path: &Path, history: &BTreeMap<String, u64>) -> Result<()> {
     Ok(())
 }
 
+fn lock_state(path: &Path) -> Result<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(sibling(path, ".lock"))?;
+    file.try_lock().map_err(|e| match e {
+        std::fs::TryLockError::WouldBlock => {
+            config_error("another webhook delivery is using the same state file")
+        }
+        std::fs::TryLockError::Error(err) => OtScreenerError::Io(err),
+    })?;
+    Ok(file)
+}
+
 impl Webhook {
     /// Validates the configuration and creates an HTTP client.
     ///
@@ -425,6 +463,17 @@ impl Webhook {
         })
     }
 
+    fn redact(&self, mut text: String) -> String {
+        for secret in [&self.config.token, &self.config.secret]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+        {
+            text = text.replace(secret, "[REDACTED]");
+        }
+        text
+    }
+
     async fn post(&self, message: &str) -> Result<reqwest::Response> {
         let payload = serde_json::to_vec(&json!({ "message": message }))?;
         let mut request = self
@@ -445,15 +494,16 @@ impl Webhook {
     }
 
     /// Processes one alert per row. Successful deliveries are recorded immediately.
-    /// Stops on the first failed delivery and never retries automatically.
-    /// An alert rejected by the configured response check is reported and not recorded;
-    /// processing then continues with the remaining rows.
+    /// Failed deliveries are never retried automatically. A failed delivery or an alert rejected
+    /// by the configured response check is reported and not recorded; processing
+    /// then continues with the remaining rows.
     ///
     /// # Errors
     ///
-    /// Returns an error on invalid templates, unreadable or corrupt state, request
-    /// failures, non-success HTTP responses, or a state write that fails after a
-    /// successful delivery.
+    /// Returns an error on invalid templates, unreadable or corrupt state, or a state
+    /// write that fails after a successful delivery. If any delivery failed (request
+    /// error or non-success HTTP response), returns an error with the number of
+    /// failures after processing all rows.
     pub async fn notify(
         &self,
         rows: &[ScreenerRow],
@@ -474,18 +524,7 @@ impl Webhook {
         let path = &self.config.state_file;
         // Keep the lock until all rows are processed, preventing duplicate concurrent sends.
         let _lock = if delivery == Delivery::Send && !rows.is_empty() {
-            let file = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(sibling(path, ".lock"))?;
-            file.try_lock().map_err(|e| match e {
-                std::fs::TryLockError::WouldBlock => {
-                    config_error("another webhook delivery is using the same state file")
-                }
-                std::fs::TryLockError::Error(err) => OtScreenerError::Io(err),
-            })?;
-            Some(file)
+            Some(lock_state(path)?)
         } else {
             None
         };
@@ -504,6 +543,7 @@ impl Webhook {
             .map(|row| self.config.render(row).map(|message| (row, message)))
             .collect::<Result<Vec<_>>>()?;
 
+        let mut failed = 0_usize;
         for (row, message) in rendered {
             let day = today()?;
             history.retain(|_, recorded| *recorded == day);
@@ -517,22 +557,37 @@ impl Webhook {
                 report(&WebhookEvent::Preview { symbol, message });
                 continue;
             }
-            let response = self.post(&message).await?;
+            let response = match self.post(&message).await {
+                Ok(response) => response,
+                Err(err) => {
+                    failed += 1;
+                    report(&WebhookEvent::Failed {
+                        symbol,
+                        message,
+                        status: None,
+                        error: self.redact(err.to_string()),
+                    });
+                    continue;
+                }
+            };
             let status = response.status();
             let body = match response.text().await {
                 Ok(body) => body,
                 Err(e) => format!("could not read response: {}", e.without_url()),
             };
             let accepted = status.is_success() && self.config.accepts(&body);
-            let mut body = body;
-            for secret in [&self.config.token, &self.config.secret]
-                .into_iter()
-                .flatten()
-                .filter(|s| !s.is_empty())
-            {
-                body = body.replace(secret, "[REDACTED]");
+            let body = self.redact(body);
+            if !status.is_success() {
+                failed += 1;
+                report(&WebhookEvent::Failed {
+                    symbol,
+                    message,
+                    status: Some(status.as_u16()),
+                    error: body,
+                });
+                continue;
             }
-            if status.is_success() && !accepted {
+            if !accepted {
                 report(&WebhookEvent::Rejected {
                     symbol,
                     message,
@@ -553,17 +608,14 @@ impl Webhook {
                 status: status.as_u16(),
                 body,
             });
-            if !status.is_success() {
-                return Err(OtScreenerError::HttpStatus {
-                    status: status.as_u16(),
-                    body: "webhook delivery failed; not recorded".to_string(),
-                });
-            }
             if let Some(err) = unsaved {
                 return Err(config_error(format!(
                     "{symbol} was delivered but not recorded: {err}"
                 )));
             }
+        }
+        if failed > 0 {
+            return Err(OtScreenerError::WebhookDelivery(failed));
         }
         Ok(())
     }
@@ -1021,13 +1073,110 @@ success_values = "done"
             .notify_on_day(&[row("EXA:SOLUSDT")], Delivery::Send, 10, |_| {})
             .await
             .unwrap_err();
-        assert!(matches!(
-            err,
-            OtScreenerError::HttpStatus { status: 302, .. }
-        ));
+        assert!(
+            err.to_string().contains("1 webhook alert(s) failed"),
+            "{err}"
+        );
         let history: BTreeMap<String, u64> =
             serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
         assert!(!history.contains_key("EXA:SOLUSDT"));
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn continues_after_failed_deliveries_and_records_only_successes() {
+        let dir = TempDir(
+            std::env::temp_dir().join(format!("ot-screener-webhook-failed-{}", std::process::id())),
+        );
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let state = dir.0.join("state.json");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for reply in [
+                Some(("409 Conflict", "duplicate test-secret")),
+                None, // Close the connection without a response.
+                Some(("200 OK", "ok")),
+                Some(("200 OK", "ok")),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut len = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.eq_ignore_ascii_case("content-length")
+                    {
+                        len = v.trim().parse().unwrap();
+                    }
+                }
+                reader.read_exact(&mut vec![0; len]).unwrap();
+                if let Some((status, body)) = reply {
+                    write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                }
+            }
+        });
+        let hook = Webhook::new(WebhookConfig {
+            url: Some(format!("http://{addr}/alerts")),
+            token: Some("test-secret".into()),
+            state_file: state.clone(),
+            timeout_secs: 5,
+            ..WebhookConfig::default()
+        })
+        .unwrap();
+        let rows = [row("EXA:BTCUSDT"), row("EXA:ETHUSDT"), row("EXA:SOLUSDT")];
+        let mut events = Vec::new();
+        let err = hook
+            .notify_on_day(&rows, Delivery::Send, 10, |e| events.push(e.clone()))
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("2 webhook alert(s) failed"),
+            "{err}"
+        );
+        assert!(matches!(
+            events.as_slice(),
+            [
+                WebhookEvent::Failed {
+                    status: Some(409),
+                    ..
+                },
+                WebhookEvent::Failed { status: None, .. },
+                WebhookEvent::Response { status: 200, .. }
+            ]
+        ));
+        assert!(events[0].to_string().contains("HTTP 409"));
+        assert!(events[0].to_string().contains("duplicate [REDACTED]"));
+        assert!(!events[0].to_string().contains("test-secret"));
+        let history: BTreeMap<String, u64> =
+            serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+        assert_eq!(history, BTreeMap::from([("EXA:SOLUSDT".to_string(), 10)]));
+
+        let mut events = Vec::new();
+        hook.notify_on_day(
+            &[row("EXA:BTCUSDT"), row("EXA:SOLUSDT")],
+            Delivery::Send,
+            10,
+            |e| events.push(e.clone()),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            events.as_slice(),
+            [
+                WebhookEvent::Response { status: 200, .. },
+                WebhookEvent::Skipped { .. }
+            ]
+        ));
         server.join().unwrap();
     }
 

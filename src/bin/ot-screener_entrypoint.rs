@@ -7,6 +7,7 @@
 
 use std::env;
 use std::io::{IsTerminal, stdin, stdout};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -137,9 +138,23 @@ fn exec_command(args: &[String]) -> ! {
         std::process::exit(1);
     };
     let bin = resolve_bin(prog);
-    let err = Command::new(&bin).args(rest).exec();
-    eprintln!("ot-screener-entrypoint: exec {}: {err}", bin.display());
-    std::process::exit(1);
+    #[cfg(unix)]
+    {
+        let err = Command::new(&bin).args(rest).exec();
+        eprintln!("ot-screener-entrypoint: exec {}: {err}", bin.display());
+        std::process::exit(1);
+    }
+    #[cfg(not(unix))]
+    match Command::new(&bin).args(rest).status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(err) => {
+            eprintln!(
+                "ot-screener-entrypoint: failed to run {}: {err}",
+                bin.display()
+            );
+            std::process::exit(1);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -44,6 +44,10 @@ pub enum OtScreenerError {
     #[error("configuration error: {0}")]
     Config(String),
 
+    /// One or more webhook deliveries failed after all alerts were processed.
+    #[error("{0} webhook alert(s) failed; not recorded")]
+    WebhookDelivery(usize),
+
     /// Local file I/O failure (reading config, field catalog, or fixture files).
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),

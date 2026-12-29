@@ -67,7 +67,9 @@ Nyria accepts up to 6 alerts per minute per strategy, so space out scans with ma
 ### Duplicates
 
 Each instrument is sent at most once per UTC day (reset at 00:00 UTC). Only successful (2xx)
-sends that pass the optional success check are recorded. Dry runs do not modify the state file. Failed sends are not retried
+sends that pass the optional success check are recorded. Dry runs do not modify the state file. A refused or failed alert (for example, a 409 for a duplicate, or a network error) no longer
+stops the run: it is reported and not recorded, and the remaining alerts are still sent.
+The command exits with an error at the end if any delivery failed. Failed sends are not retried
 automatically; after a timeout, check the receiver before running again. Use an absolute
 `OT_SCREENER_WEBHOOK_STATE_FILE` path in cron and a separate file for each destination.
 

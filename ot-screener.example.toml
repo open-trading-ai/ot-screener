@@ -54,7 +54,7 @@ timeout_secs = 30
 [headers]
 # Origin = "https://example.com"
 # Referer = "https://example.com/"
-# User-Agent = "ot-screener/0.1.0"
+# User-Agent = "ot-screener/0.2.0"
 
 # Optional webhook alerts. No default destination.
 [webhook]
