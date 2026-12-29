@@ -729,19 +729,43 @@
 <a href=#729 id=729 data-nosnippet>729</a>    }
 <a href=#730 id=730 data-nosnippet>730</a>
 <a href=#731 id=731 data-nosnippet>731</a>    <span class="attr">#[tokio::test]
-<a href=#732 id=732 data-nosnippet>732</a>    </span><span class="kw">async fn </span>file_source_json_array_and_wire_object() {
-<a href=#733 id=733 data-nosnippet>733</a>        <span class="kw">let </span>arr_json = <span class="string">r#"[
-<a href=#734 id=734 data-nosnippet>734</a>            {"symbol": "EX:BTCUSD", "name": "BTCUSD", "description": "Bitcoin", "close": 65000.0, "volume": 1000000},
-<a href=#735 id=735 data-nosnippet>735</a>            {"symbol": "EX:ETHUSD", "name": "ETHUSD", "description": "Ethereum", "close": 3200.0, "volume": 500000}
-<a href=#736 id=736 data-nosnippet>736</a>        ]"#</span>;
-<a href=#737 id=737 data-nosnippet>737</a>        <span class="kw">let </span>source = FileSource::from_json_str(arr_json).expect(<span class="string">"json"</span>);
-<a href=#738 id=738 data-nosnippet>738</a>        <span class="kw">let </span><span class="kw-2">mut </span>s = Screener::new(<span class="string">"crypto"</span>);
-<a href=#739 id=739 data-nosnippet>739</a>        s.select([FieldDef::new(<span class="string">"Price"</span>, <span class="string">"close"</span>)])
-<a href=#740 id=740 data-nosnippet>740</a>            .sort_by(<span class="string">"close"</span>, <span class="bool-val">true</span>)
-<a href=#741 id=741 data-nosnippet>741</a>            .set_range(<span class="number">0</span>, <span class="number">1</span>);
-<a href=#742 id=742 data-nosnippet>742</a>        <span class="kw">let </span>rows = s.get_with(<span class="kw-2">&amp;</span>source).<span class="kw">await</span>.expect(<span class="string">"scan"</span>);
-<a href=#743 id=743 data-nosnippet>743</a>        <span class="macro">assert_eq!</span>(rows.len(), <span class="number">1</span>);
-<a href=#744 id=744 data-nosnippet>744</a>        <span class="macro">assert_eq!</span>(rows[<span class="number">0</span>].symbol, <span class="string">"EX:ETHUSD"</span>);
-<a href=#745 id=745 data-nosnippet>745</a>    }
-<a href=#746 id=746 data-nosnippet>746</a>}
+<a href=#732 id=732 data-nosnippet>732</a>    </span><span class="kw">async fn </span>file_source_equal_matches_whole_array_field() {
+<a href=#733 id=733 data-nosnippet>733</a>        <span class="kw">use </span><span class="kw">crate</span>::filter::FieldCondition;
+<a href=#734 id=734 data-nosnippet>734</a>        <span class="kw">let </span>data = <span class="string">r#"[
+<a href=#735 id=735 data-nosnippet>735</a>            {"symbol": "EX:BOTH", "tags": ["A", "B"]},
+<a href=#736 id=736 data-nosnippet>736</a>            {"symbol": "EX:ONE", "tags": "A"},
+<a href=#737 id=737 data-nosnippet>737</a>            {"symbol": "EX:OTHER", "tags": ["A", "C"]}
+<a href=#738 id=738 data-nosnippet>738</a>        ]"#</span>;
+<a href=#739 id=739 data-nosnippet>739</a>        <span class="kw">let </span>source = FileSource::from_json_str(data).expect(<span class="string">"json"</span>);
+<a href=#740 id=740 data-nosnippet>740</a>        <span class="kw">for </span>(op, expected) <span class="kw">in </span>[
+<a href=#741 id=741 data-nosnippet>741</a>            (FilterOperator::Equal, <span class="macro">vec!</span>[<span class="string">"EX:BOTH"</span>]),
+<a href=#742 id=742 data-nosnippet>742</a>            (FilterOperator::NotEqual, <span class="macro">vec!</span>[<span class="string">"EX:ONE"</span>, <span class="string">"EX:OTHER"</span>]),
+<a href=#743 id=743 data-nosnippet>743</a>        ] {
+<a href=#744 id=744 data-nosnippet>744</a>            <span class="kw">let </span><span class="kw-2">mut </span>s = Screener::new(<span class="string">"global"</span>);
+<a href=#745 id=745 data-nosnippet>745</a>            s.select([FieldDef::new(<span class="string">"Tags"</span>, <span class="string">"tags"</span>)])
+<a href=#746 id=746 data-nosnippet>746</a>                .where_condition(FieldCondition::new(<span class="string">"tags"</span>, op, <span class="macro">json!</span>([<span class="string">"A"</span>, <span class="string">"B"</span>])))
+<a href=#747 id=747 data-nosnippet>747</a>                .unwrap();
+<a href=#748 id=748 data-nosnippet>748</a>            <span class="kw">let </span>rows = s.get_with(<span class="kw-2">&amp;</span>source).<span class="kw">await</span>.expect(<span class="string">"scan"</span>);
+<a href=#749 id=749 data-nosnippet>749</a>            <span class="kw">let </span><span class="kw-2">mut </span>symbols: Vec&lt;<span class="kw">_</span>&gt; = rows.iter().map(|row| row.symbol.clone()).collect();
+<a href=#750 id=750 data-nosnippet>750</a>            symbols.sort();
+<a href=#751 id=751 data-nosnippet>751</a>            <span class="macro">assert_eq!</span>(symbols, expected);
+<a href=#752 id=752 data-nosnippet>752</a>        }
+<a href=#753 id=753 data-nosnippet>753</a>    }
+<a href=#754 id=754 data-nosnippet>754</a>
+<a href=#755 id=755 data-nosnippet>755</a>    <span class="attr">#[tokio::test]
+<a href=#756 id=756 data-nosnippet>756</a>    </span><span class="kw">async fn </span>file_source_json_array_and_wire_object() {
+<a href=#757 id=757 data-nosnippet>757</a>        <span class="kw">let </span>arr_json = <span class="string">r#"[
+<a href=#758 id=758 data-nosnippet>758</a>            {"symbol": "EX:BTCUSD", "name": "BTCUSD", "description": "Bitcoin", "close": 65000.0, "volume": 1000000},
+<a href=#759 id=759 data-nosnippet>759</a>            {"symbol": "EX:ETHUSD", "name": "ETHUSD", "description": "Ethereum", "close": 3200.0, "volume": 500000}
+<a href=#760 id=760 data-nosnippet>760</a>        ]"#</span>;
+<a href=#761 id=761 data-nosnippet>761</a>        <span class="kw">let </span>source = FileSource::from_json_str(arr_json).expect(<span class="string">"json"</span>);
+<a href=#762 id=762 data-nosnippet>762</a>        <span class="kw">let </span><span class="kw-2">mut </span>s = Screener::new(<span class="string">"crypto"</span>);
+<a href=#763 id=763 data-nosnippet>763</a>        s.select([FieldDef::new(<span class="string">"Price"</span>, <span class="string">"close"</span>)])
+<a href=#764 id=764 data-nosnippet>764</a>            .sort_by(<span class="string">"close"</span>, <span class="bool-val">true</span>)
+<a href=#765 id=765 data-nosnippet>765</a>            .set_range(<span class="number">0</span>, <span class="number">1</span>);
+<a href=#766 id=766 data-nosnippet>766</a>        <span class="kw">let </span>rows = s.get_with(<span class="kw-2">&amp;</span>source).<span class="kw">await</span>.expect(<span class="string">"scan"</span>);
+<a href=#767 id=767 data-nosnippet>767</a>        <span class="macro">assert_eq!</span>(rows.len(), <span class="number">1</span>);
+<a href=#768 id=768 data-nosnippet>768</a>        <span class="macro">assert_eq!</span>(rows[<span class="number">0</span>].symbol, <span class="string">"EX:ETHUSD"</span>);
+<a href=#769 id=769 data-nosnippet>769</a>    }
+<a href=#770 id=770 data-nosnippet>770</a>}
 </code></pre></div></section></main></body></html>
