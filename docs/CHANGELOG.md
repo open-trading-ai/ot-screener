@@ -12,7 +12,7 @@ All notable changes to OT Screener are documented in this file.
 
 ### Fixed
 
-- List filters such as `in_range` now send each item as a separate value, instead of a single nested list that the scanner rejected.
+- `in_range` and `not_in_range` list filters now send each item as a separate value, instead of a single nested list that the scanner rejected; other operators keep list values whole.
 - Docker entrypoint no longer starts the MCP sidecar for TUI help or version flags.
 - Empty `OT_SCREENER_MCP_ADDR` no longer overrides the default MCP bind address.
 - Webhook debug output redacts the destination URL.

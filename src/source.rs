@@ -729,6 +729,30 @@ EX:SAP,SAP,SAP SE,210.0,4000000,europe
     }
 
     #[tokio::test]
+    async fn file_source_equal_matches_whole_array_field() {
+        use crate::filter::FieldCondition;
+        let data = r#"[
+            {"symbol": "EX:BOTH", "tags": ["A", "B"]},
+            {"symbol": "EX:ONE", "tags": "A"},
+            {"symbol": "EX:OTHER", "tags": ["A", "C"]}
+        ]"#;
+        let source = FileSource::from_json_str(data).expect("json");
+        for (op, expected) in [
+            (FilterOperator::Equal, vec!["EX:BOTH"]),
+            (FilterOperator::NotEqual, vec!["EX:ONE", "EX:OTHER"]),
+        ] {
+            let mut s = Screener::new("global");
+            s.select([FieldDef::new("Tags", "tags")])
+                .where_condition(FieldCondition::new("tags", op, json!(["A", "B"])))
+                .unwrap();
+            let rows = s.get_with(&source).await.expect("scan");
+            let mut symbols: Vec<_> = rows.iter().map(|row| row.symbol.clone()).collect();
+            symbols.sort();
+            assert_eq!(symbols, expected);
+        }
+    }
+
+    #[tokio::test]
     async fn file_source_json_array_and_wire_object() {
         let arr_json = r#"[
             {"symbol": "EX:BTCUSD", "name": "BTCUSD", "description": "Bitcoin", "close": 65000.0, "volume": 1000000},

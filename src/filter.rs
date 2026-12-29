@@ -197,10 +197,10 @@ impl FieldCondition {
     /// Converts this condition into a [`Filter`]
     #[must_use]
     pub fn into_filter(self) -> Filter {
-        let values = match self.value {
-            // A list is several right-hand values, not one value that is a list.
-            Value::Array(items) => items,
-            one => vec![one],
+        let values = match (self.operation, self.value) {
+            // Range operators take several right-hand values, not one value that is a list.
+            (FilterOperator::InRange | FilterOperator::NotInRange, Value::Array(items)) => items,
+            (_, one) => vec![one],
         };
         Filter::new(self.left, self.operation, values)
     }
@@ -212,9 +212,20 @@ mod tests {
 
     #[test]
     fn list_condition_keeps_every_value() {
-        let filter =
-            FieldCondition::new("name", FilterOperator::InRange, json!(["A", "B"])).into_filter();
-        assert_eq!(filter.values, vec![json!("A"), json!("B")]);
+        for op in [FilterOperator::InRange, FilterOperator::NotInRange] {
+            let filter = FieldCondition::new("name", op, json!(["A", "B"])).into_filter();
+            assert_eq!(filter.values, vec![json!("A"), json!("B")]);
+        }
+    }
+
+    #[test]
+    fn equality_condition_keeps_array_whole() {
+        for op in [FilterOperator::Equal, FilterOperator::NotEqual] {
+            for value in [json!(["A", "B"]), json!(["A"]), json!([])] {
+                let filter = FieldCondition::new("tags", op, value.clone()).into_filter();
+                assert_eq!(filter.values, vec![value]);
+            }
+        }
     }
 
     #[test]
