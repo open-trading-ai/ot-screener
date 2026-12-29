@@ -197,13 +197,25 @@ impl FieldCondition {
     /// Converts this condition into a [`Filter`]
     #[must_use]
     pub fn into_filter(self) -> Filter {
-        Filter::new(self.left, self.operation, [self.value])
+        let values = match self.value {
+            // A list is several right-hand values, not one value that is a list.
+            Value::Array(items) => items,
+            one => vec![one],
+        };
+        Filter::new(self.left, self.operation, values)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_condition_keeps_every_value() {
+        let filter = FieldCondition::new("name", FilterOperator::InRange, json!(["A", "B"]))
+            .into_filter();
+        assert_eq!(filter.values, vec![json!("A"), json!("B")]);
+    }
 
     #[test]
     fn filter_operator_wire_values() {
